@@ -5,6 +5,7 @@
   const sessionKey = 'villa-supplies:session:v3';
   const renewalKey = 'villa-supplies:line-renewal:' + String(config.liffId || '');
   let lineReady;
+  let withdrawalProtocolReady = false;
   function validateConfig(requireLine = true) {
     let url;
     try { url = new URL(String(config.webAppUrl || '').trim()); } catch (_) {}
@@ -16,6 +17,8 @@
     return url.href;
   }
   async function request(action, ...args) {
+    if (['processOrder','updateMyWithdrawal','saveFulfillment'].includes(action) && !withdrawalProtocolReady)
+      await request('getInventoryData', args[0]?.token);
     const url = validateConfig(false);
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 60000);
     let response;
@@ -45,6 +48,11 @@
       throw authError('API_UPDATE_REQUIRED', 'กรุณาแทนที่ Code.gs และ Deploy New version 3.7.0 เพื่อบันทึกจำนวนจัดจริงและแจ้งพร้อมรับ');
     if (['getMyDCOrders','saveMyDCOrder','getDCWeeklySummary'].includes(action) && result.dcProtocol !== 'dc-weekly-v1')
       throw authError('API_UPDATE_REQUIRED', 'กรุณาแทนที่ Code.gs และ Deploy New version 3.9.0 เพื่อใช้ใบเบิก DC รายสัปดาห์');
+    if (['getInventoryData','getMyWithdrawalHistory','getWarehouseOrders','processOrder','updateMyWithdrawal','saveFulfillment','getDailyWithdrawalSummary','getWeeklyWithdrawalReport'].includes(action) && result.ok) {
+      if (result.withdrawalProtocol !== 'warehouse-confirm-v1')
+        throw authError('API_UPDATE_REQUIRED', 'กรุณาแทนที่ Code.gs และ Deploy New version 3.10.0 ก่อนใช้งาน ระบบต้องรอคลังยืนยันก่อนตัดยอดเบิก');
+      withdrawalProtocolReady = true;
+    }
     if (!result.ok) {
       const error = new Error(result.error || 'ทำรายการไม่สำเร็จ');
       error.code = result.code || '';
