@@ -53,6 +53,8 @@
         throw authError('API_UPDATE_REQUIRED', 'กรุณาแทนที่ Code.gs และ Deploy New version 3.10.0 ก่อนใช้งาน ระบบต้องรอคลังยืนยันก่อนตัดยอดเบิก');
       withdrawalProtocolReady = true;
     }
+    if (action === 'getDCDateRangeSummary' && result.dcSummaryProtocol !== 'dc-date-range-v1')
+      throw authError('API_UPDATE_REQUIRED', 'กรุณาแทนที่ Code.gs และ Deploy New version 3.11.0 เพื่อสรุป DC ตามช่วงวันที่ที่เลือก');
     if (!result.ok) {
       const error = new Error(result.error || 'ทำรายการไม่สำเร็จ');
       error.code = result.code || '';

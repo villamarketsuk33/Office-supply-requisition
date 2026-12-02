@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#122c5c">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/app.css?v=3.10.0">
+  <link rel="stylesheet" href="assets/app.css?v=3.11.0">
   <link rel="stylesheet" href="assets/labels.css?v=3.8.0">
 </head>
 <body>
@@ -104,9 +104,9 @@
       <div class="card dc-history-card"><div class="card-head"><h2>ใบเบิก DC ของฉันในรอบนี้</h2><span id="dc-history-count" class="chip">0 ใบ</span></div><div id="dc-history" class="history-list"></div></div>
     </section>
     <section id="page-dc-summary" class="page hidden">
-      <div class="page-heading"><div><h1 class="section-title">สรุปเบิก DC รายสัปดาห์</h1><p class="subtitle">รวมความต้องการของทุกคน แยกยอดตามรหัสสินค้า หน่วย และขนาดบรรจุ</p></div><span class="chip">Admin / Warehouse</span></div>
-      <div class="card dc-week-picker"><div class="field"><label for="dc-summary-week">เลือกวันที่ในสัปดาห์ที่ต้องการสรุป</label><input id="dc-summary-week" class="control" type="date"></div><div><strong id="dc-summary-week-label"></strong><p id="dc-summary-updated" class="small muted"></p></div><button type="button" class="btn btn-small" data-action="dc-summary-refresh">อัปเดตยอดรวม</button><button type="button" id="dc-summary-print" class="btn btn-primary btn-small" data-action="dc-print-summary" disabled><svg><use href="#i-print"/></svg>พิมพ์ / บันทึก PDF</button></div>
-      <div id="dc-summary-overview" class="stats"></div><div class="card"><div class="filterbar"><div class="field"><label for="dc-summary-search">ค้นหาสินค้าในรายงาน</label><input id="dc-summary-search" class="control" placeholder="ชื่อ หรือรหัสสินค้า" autocomplete="off"></div><p class="small muted">พิมพ์รายงานทั้งสัปดาห์ · ใช้ยอดล่าสุดและไม่นับใบที่ยกเลิก</p></div><div id="dc-summary-content"></div></div>
+      <div class="page-heading"><div><h1 class="section-title">สรุปเบิก DC รายสัปดาห์</h1><p class="subtitle">เลือกช่วงวันที่สร้างใบเบิก แล้วรวมรายการของทุกคนเป็นตารางเดียว</p></div><span class="chip">Admin / Warehouse</span></div>
+      <div class="card dc-week-picker dc-date-range-picker"><div class="field"><label for="dc-summary-start">วันที่เริ่มต้น</label><input id="dc-summary-start" class="control" type="date" required></div><div class="field"><label for="dc-summary-end">วันที่สิ้นสุด</label><input id="dc-summary-end" class="control" type="date" required></div><div class="dc-date-range-caption"><strong id="dc-summary-range-label"></strong><p id="dc-summary-updated" class="small muted">เลือกช่วงวันที่ที่ต้องการสรุป</p></div><button type="button" class="btn btn-small" data-action="dc-summary-refresh">แสดงสรุป</button><button type="button" id="dc-summary-print" class="btn btn-primary btn-small" data-action="dc-print-summary" disabled><svg><use href="#i-print"/></svg>พิมพ์ / บันทึก PDF</button></div>
+      <div id="dc-summary-overview" class="stats"></div><div class="card"><div class="filterbar"><div class="field"><label for="dc-summary-search">ค้นหาสินค้าในรายงาน</label><input id="dc-summary-search" class="control" placeholder="ชื่อ หรือรหัสสินค้า" autocomplete="off"></div><p class="small muted">รวมทั้งวันเริ่มต้นและสิ้นสุด · ใช้ยอดล่าสุดและไม่นับใบที่ยกเลิก</p></div><div id="dc-summary-content"></div></div>
     </section>
     <footer class="page-foot"><span>VILLA MARKET · SUPPLIES DESK</span><span>พร้อมสำหรับทุกวันทำงาน</span></footer>
   </main></div>
@@ -133,8 +133,8 @@
 <script src="config.js?v=3.7.0"></script>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script src="assets/vendor/qrcode.js?v=2.0.4"></script>
-<script src="assets/api.js?v=3.10.0"></script>
-<script src="assets/dc-weekly.js?v=3.10.0"></script>
-<script src="assets/app.js?v=3.10.0"></script>
+<script src="assets/api.js?v=3.11.0"></script>
+<script src="assets/dc-weekly.js?v=3.11.0"></script>
+<script src="assets/app.js?v=3.11.0"></script>
 </body>
 </html>
