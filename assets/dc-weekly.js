@@ -10,7 +10,13 @@
   function qty(value){const n=Number(value);if(!Number.isSafeInteger(n)||n<1||n>1000000)throw Error('กรุณาใส่จำนวนเต็มตั้งแต่ 1 ถึง 1,000,000');return n;}
   const warehouse=()=>['admin','แอดมิน','warehouse','คลัง'].includes(String(ctx?.user.role||'').toLowerCase());
   function products(){const q=$('dc-search').value.trim().toLowerCase();return q?ctx.inventory.filter(i=>[i.id,i.name].join(' ').toLowerCase().includes(q)).sort((a,b)=>(b.id.toLowerCase()===q?1:0)-(a.id.toLowerCase()===q?1:0)).slice(0,8):[];}
-  function search(){const results=products();$('dc-results').classList.toggle('hidden',!$('dc-search').value.trim());$('dc-results').innerHTML=results.length?results.map(i=>`<button type="button" class="result" data-action="dc-add" data-id="${esc(i.id)}"><span><span class="result-name">${esc(i.name)}</span><span class="result-meta" style="display:block">${esc(i.id)} · ${esc(i.unit)} · ${esc(i.packSize)}</span></span><span class="chip">เพิ่ม</span></button>`).join(''):empty('ไม่พบสินค้าในทะเบียน Inventory');}
+  function currentBalance(id){
+    const stock=ctx.inventory.find(item=>item.id===id);
+    const available=stock&&stock.balance!==null&&stock.balance!==undefined&&stock.balance!==''&&Number.isFinite(Number(stock.balance));
+    const label=available?num(stock.balance)+' '+esc(stock.unit):'—';
+    return `<span class="dc-stock-balance${available&&Number(stock.balance)<=0?' dc-stock-empty':''}">คงเหลือสำนักงาน ${label}</span>`;
+  }
+  function search(){const results=products();$('dc-results').classList.toggle('hidden',!$('dc-search').value.trim());$('dc-results').innerHTML=results.length?results.map(i=>`<button type="button" class="result" data-action="dc-add" data-id="${esc(i.id)}"><span><span class="result-name">${esc(i.name)}</span><span class="result-meta" style="display:block">${esc(i.id)} · ${esc(i.unit)} · ${esc(i.packSize)}</span></span><span class="dc-result-aside">${currentBalance(i.id)}<span class="chip">เพิ่ม</span></span></button>`).join(''):empty('ไม่พบสินค้าในทะเบียน Inventory');}
   function add(id){const item=ctx.inventory.find(i=>i.id===id);if(!item)return;let index=cart.findIndex(i=>i.id===id);if(index>=0)cart[index].qty=qty(cart[index].qty+1);else {index=cart.length;cart.push({...item,qty:1});}requestId=null;$('dc-search').value='';$('dc-results').classList.add('hidden');renderCart();const input=$('dc-cart').querySelector(`[data-dc-quantity="${index}"]`);input?.focus();input?.select();}
   function renderCart(){
     $('dc-editor-title').textContent=editing?'แก้ไข #'+editing.documentNo:'รายการเบิก DC';
@@ -18,7 +24,7 @@
     $('dc-cart-count').textContent=cart.length+' รายการ';$('dc-submit').disabled=!cart.length;
     $('dc-submit').textContent=editing?'บันทึกการแก้ไข':'ยืนยันใบเบิก DC';$('dc-discard').classList.toggle('hidden',!editing&&!cart.length);
     $('dc-week').disabled=Boolean(editing);
-    $('dc-cart').innerHTML=cart.length?cart.map((i,index)=>`<div class="cart-item"><div class="item-copy"><strong>${esc(i.name)}</strong><small>${esc(i.id)} · ${esc(i.packSize)} · ${esc(i.unit)}</small></div><input class="control qty-input" type="number" inputmode="numeric" min="1" max="1000000" step="1" value="${i.qty}" data-dc-quantity="${index}" aria-label="จำนวน DC ${esc(i.name)}"><button type="button" class="icon-btn" data-action="dc-remove" data-index="${index}" aria-label="ลบ ${esc(i.name)}">×</button></div>`).join(''):empty('ค้นหาและเพิ่มสินค้าที่ต้องการเบิกจาก DC');
+    $('dc-cart').innerHTML=cart.length?cart.map((i,index)=>`<div class="cart-item"><div class="item-copy"><strong>${esc(i.name)}</strong><small>${esc(i.id)} · ${esc(i.packSize)} · ${esc(i.unit)}</small>${currentBalance(i.id)}</div><input class="control qty-input" type="number" inputmode="numeric" min="1" max="1000000" step="1" value="${i.qty}" data-dc-quantity="${index}" aria-label="จำนวน DC ${esc(i.name)}"><button type="button" class="icon-btn" data-action="dc-remove" data-index="${index}" aria-label="ลบ ${esc(i.name)}">×</button></div>`).join(''):empty('ค้นหาและเพิ่มสินค้าที่ต้องการเบิกจาก DC');
   }
   function resetCart(){cart=[];editing=null;requestId=null;$('dc-search').value='';$('dc-results').classList.add('hidden');renderCart();}
   function renderOrders(){
