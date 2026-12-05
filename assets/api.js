@@ -81,7 +81,12 @@
   function clearSession() { try { localStorage.removeItem(sessionKey); } catch (_) {} }
   async function restoreDesktopSession() {
     const saved = readSession();
-    if (saved?.authMethod !== 'qr') { clearSession(); return null; }
+    if (saved?.authMethod !== 'qr') {
+      // Keep a LINE session only for a fresh, server-verified LINE check.
+      // Local flags never authorize access and never convert it to a QR session.
+      if (saved?.authMethod && saved.authMethod !== 'line') clearSession();
+      return null;
+    }
     try {
       const user = await request('restoreSession', saved.token);
       if (user.authMethod === 'qr') return user;
@@ -188,6 +193,9 @@
     return true;
   }
   async function login(options = {}) {
+    // A desktop can reuse an already authorized LINE identity without starting
+    // an external login redirect. Otherwise its existing QR flow authenticates it.
+    if (options.silent && !window.liff) return null;
     await initLine();
     rememberScan();
     if (options.fresh) {
@@ -195,12 +203,14 @@
       return null;
     }
     if (!liff.isLoggedIn()) {
+      if (options.silent) return null;
       if (renewLine(true)) return null;
       throw authError('LINE_REAUTH_REQUIRED', 'LINE ยังไม่ยืนยันบัญชีหลังเปิดใหม่ กรุณาตรวจสอบการอนุญาต LINE แล้วลองอีกครั้ง');
     }
     pendingLogin(false);
     try {
       const accessToken = liff.getAccessToken();
+      if (!accessToken && options.silent) return null;
       if (!accessToken) throw authError('LINE_ACCESS_MISSING', 'LINE ยังไม่ส่งข้อมูลยืนยันบัญชี');
       // Identity is obtained by the server from LINE, after verifying this
       // token's channel and expiry. No cached ID token or client profile is used.
@@ -208,7 +218,10 @@
       clearRenewal();
       return user;
     } catch (error) {
-      if (['LINE_ACCESS_INVALID','LINE_ACCESS_MISSING'].includes(error.code) && renewLine(true)) return null;
+      if (['LINE_ACCESS_INVALID','LINE_ACCESS_MISSING'].includes(error.code)) {
+        if (options.silent) return null;
+        if (renewLine(true)) return null;
+      }
       if (['REGISTRATION_REQUIRED','ACCESS_DENIED'].includes(error.code)) clearRenewal();
       throw error;
     }

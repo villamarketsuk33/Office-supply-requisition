@@ -96,10 +96,10 @@
     // always verified by the API. Phones retain automatic LINE verification.
     return typeof window.matchMedia==='function'&&window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   }
-  function renderAuthMode(){
+  function renderAuthMode(checking=false){
     $('auth-heading').textContent=desktopMode?'เข้าสู่ระบบบนคอม':'ตรวจสอบข้อมูลพนักงาน';
-    $('auth-description').textContent=desktopMode?'กดตรวจสอบบัญชีอีกครั้ง แล้วสแกน QR ด้วย LINE บนมือถือเพื่อเข้าสู่ระบบ':'ระบบตรวจสอบบัญชี LINE ให้อัตโนมัติ หากยังไม่มีทะเบียน จะพาไปลงทะเบียนที่เว็บเดิม';
-    if(desktopMode){$('line-login').classList.remove('hidden');$('line-login').disabled=false;$('line-login-label').textContent='ตรวจสอบบัญชีอีกครั้ง';}
+    $('auth-description').textContent=desktopMode?'ระบบตรวจสอบบัญชีที่ยืนยันไว้ให้อัตโนมัติ หากคอมยังไม่ได้ยืนยันตัวตน จะแสดง QR สำหรับสแกนด้วย LINE บนมือถือ':'ระบบตรวจสอบบัญชี LINE ให้อัตโนมัติ หากยังไม่มีทะเบียน จะพาไปลงทะเบียนที่เว็บเดิม';
+    if(desktopMode){$('line-login').classList.toggle('hidden',checking);$('line-login').disabled=checking;$('line-login-label').textContent='ตรวจสอบบัญชีอีกครั้ง';}
   }
   function stopDesktopQr(cancel=true){
     qrGeneration++;if(qrTimer!==null)clearTimeout(qrTimer);qrTimer=null;
@@ -174,13 +174,21 @@
     dismissDesktopApproval();toast('ยืนยันสำเร็จ คอมจะเข้าสู่ระบบในสักครู่');
   }
   async function initializeAuth(){
-    desktopMode=preferDesktopLogin();renderAuthMode();
+    desktopMode=preferDesktopLogin();renderAuthMode(true);
     try{
       VillaAPI.validateConfig();
-      if(desktopMode){
-        const user=await VillaAPI.restoreDesktopSession();
-        if(user)await signIn(user);else $('auth-status').textContent='กดตรวจสอบบัญชีอีกครั้งเพื่อแสดง QR เข้าสู่ระบบ';
-      }else await lineLogin();
+      $('auth-status').textContent='กำลังตรวจสอบบัญชี LINE และข้อมูลพนักงาน…';
+      if(!desktopMode){await lineLogin();return;}
+      let user;
+      try{user=await VillaAPI.restoreDesktopSession();}
+      catch(error){if(error.code!=='SESSION_EXPIRED')throw error;}
+      if(user){await signIn(user);return;}
+      const mode=new URLSearchParams(location.search||'').get('login');
+      if(!['qr','desktop','warehouse'].includes(mode)){
+        user=await VillaAPI.login({silent:true});
+        if(user){await signIn(user);return;}
+      }
+      await startDesktopQr();
     }catch(error){
       $('auth-status').textContent=error.message||'ตรวจสอบบัญชีไม่สำเร็จ กรุณาลองใหม่';
       $('line-login').classList.remove('hidden');$('line-login').disabled=false;
