@@ -3,15 +3,60 @@
   'use strict';
   const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const num=v=>Number(v).toLocaleString('th-TH'),key=()=>crypto.randomUUID(),empty=message=>`<div class="empty"><strong>${esc(message)}</strong></div>`;
-  let ctx=null,cart=[],orders=[],editing=null,requestId=null,cancel=null,report=null,week=null,summaryStock=null,summaryRequest=0;
+  let ctx=null,cart=[],orders=[],editing=null,requestId=null,cancel=null,report=null,week=null,summaryStock=null,summaryRequest=0,picker=null,pickerRequest=0;
   function today(){const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));return `${p.year}-${p.month}-${p.day}`;}
   function weekOf(value){const d=new Date(value+'T00:00:00Z');if(!/^20\d{2}-\d{2}-\d{2}$/.test(value)||isNaN(d)||d.toISOString().slice(0,10)!==value)throw Error('กรุณาเลือกวันที่ในสัปดาห์');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);const start=d.toISOString().slice(0,10);d.setUTCDate(d.getUTCDate()+6);return {start,end:d.toISOString().slice(0,10)};}
   function range(w){const format=v=>new Intl.DateTimeFormat('th-TH',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(v+'T00:00:00Z'));return format(w.start)+' – '+format(w.end);}
+  function selectedPeriod(){
+    const start=$('dc-summary-start').value,end=$('dc-summary-end').value;
+    for(const value of [start,end]){const date=new Date(value+'T00:00:00Z');if(!/^20\d{2}-\d{2}-\d{2}$/.test(value)||isNaN(date)||date.toISOString().slice(0,10)!==value)throw Error('กรุณาระบุวันที่เริ่มต้นและวันที่สิ้นสุดให้ถูกต้อง');}
+    if(start>end)throw Error('วันที่เริ่มต้นต้องไม่เกินวันที่สิ้นสุด');
+    return {start,end};
+  }
+  function clearSummary(message='เลือกช่วงวันที่เพื่อดูรายงาน'){
+    summaryRequest++;report=null;summaryStock=null;
+    $('dc-summary-csv').disabled=true;$('dc-summary-print').disabled=true;
+    ['dc-summary-overview','dc-summary-updated','dc-summary-week-label'].forEach(id=>$(id).textContent='');
+    $('dc-summary-content').innerHTML=empty(message);
+  }
+  function changePeriod(){
+    clearSummary();$('dc-summary-end').min=$('dc-summary-start').value;$('dc-summary-start').max=$('dc-summary-end').value;
+    try{selectedPeriod();execute(loadSummary);}catch(error){if(ctx)ctx.toast(error.message,true);}
+  }
   function qty(value){const n=Number(value);if(!Number.isSafeInteger(n)||n<1||n>1000000)throw Error('กรุณาใส่จำนวนเต็มตั้งแต่ 1 ถึง 1,000,000');return n;}
   const warehouse=()=>['admin','แอดมิน','warehouse','คลัง'].includes(String(ctx?.user.role||'').toLowerCase());
   function products(){const q=$('dc-search').value.trim().toLowerCase();return q?ctx.inventory.filter(i=>[i.id,i.name].join(' ').toLowerCase().includes(q)).sort((a,b)=>(b.id.toLowerCase()===q?1:0)-(a.id.toLowerCase()===q?1:0)).slice(0,8):[];}
   function search(){const results=products();$('dc-results').classList.toggle('hidden',!$('dc-search').value.trim());$('dc-results').innerHTML=results.length?results.map(i=>`<button type="button" class="result" data-action="dc-add" data-id="${esc(i.id)}"><span><span class="result-name">${esc(i.name)}</span><span class="result-meta" style="display:block">${esc(i.id)} · ${esc(i.unit)} · ${esc(i.packSize)}</span></span><span class="chip">เพิ่ม</span></button>`).join(''):empty('ไม่พบสินค้าในทะเบียน Inventory');}
-  function add(id){const item=ctx.inventory.find(i=>i.id===id);if(!item)return;let index=cart.findIndex(i=>i.id===id);if(index>=0)cart[index].qty=qty(cart[index].qty+1);else {index=cart.length;cart.push({...item,qty:1});}requestId=null;$('dc-search').value='';$('dc-results').classList.add('hidden');renderCart();const input=$('dc-cart').querySelector(`[data-dc-quantity="${index}"]`);input?.focus();input?.select();}
+  function pickerButton(){if($('dc-picker-dialog').open){let valid=false;try{qty($('dc-picker-qty').value);valid=true;}catch(error){}$('dc-picker-confirm').disabled=!picker?.ready||!valid;}}
+  function closePicker(){pickerRequest++;picker=null;$('dc-picker-dialog').close();$('dc-picker-confirm').disabled=true;}
+  async function chooseProduct(id){
+    const cached=ctx.inventory.find(i=>i.id===id);if(!cached)return;
+    const context=ctx,request=++pickerRequest,quantity=picker?.id===id?$('dc-picker-qty').value:'1';
+    picker={id,ready:false};$('dc-picker-qty').value=quantity;$('dc-picker-confirm').disabled=true;
+    $('dc-picker-name').textContent=cached.name;$('dc-picker-code').textContent='รหัสสินค้า '+id;$('dc-picker-unit').textContent=cached.unit+' · บรรจุ '+cached.packSize;
+    $('dc-picker-balance').textContent='กำลังโหลด…';$('dc-picker-total').textContent='กำลังโหลด…';$('dc-picker-period').textContent='';$('dc-picker-warning').textContent='';
+    if(!$('dc-picker-dialog').open)$('dc-picker-dialog').showModal();
+    try{
+      const result=await context.rpc('getDCProductTotals',{token:context.user.token,id});
+      if(ctx!==context||request!==pickerRequest)return;
+      if(result.productProtocol!=='dc-product-totals-v1'||result.item?.id!==id||!result.period||typeof result.item.balance!=='number'||!Number.isFinite(result.item.balance)||(!result.unitWarning&&(!Number.isSafeInteger(result.totalQty)||result.totalQty<0)))throw Error('กรุณาอัปเดต Code.gs และ Deploy เวอร์ชันที่รองรับรายละเอียดสินค้า DC ก่อน');
+      picker={id,ready:true,item:result.item};
+      $('dc-picker-name').textContent=result.item.name;$('dc-picker-unit').textContent=result.item.unit+' · บรรจุ '+result.item.packSize;
+      $('dc-picker-balance').innerHTML=num(result.item.balance)+' <small>'+esc(result.item.unit)+'</small>';
+      $('dc-picker-total').innerHTML=result.unitWarning?'แยกตามหน่วย':num(result.totalQty)+' <small>'+esc(result.item.unit)+'</small>';
+      $('dc-picker-period').textContent='ยอดรวมตั้งแต่วันเสาร์ '+range(result.period)+' · ข้อมูล ณ '+result.generatedAt;
+      $('dc-picker-warning').textContent=result.unitWarning?'มีหลายหน่วยหรือขนาดบรรจุ: '+result.variants.map(v=>`${num(v.qty)} ${v.unit} (บรรจุ ${v.packSize})`).join(' · '):'';
+      pickerButton();$('dc-picker-qty').focus();$('dc-picker-qty').select();
+    }catch(error){if(ctx===context&&request===pickerRequest){picker.ready=false;$('dc-picker-balance').textContent='—';$('dc-picker-total').textContent='—';$('dc-picker-warning').textContent='โหลดข้อมูลไม่สำเร็จ กรุณากดอัปเดตข้อมูล';}throw error;}
+  }
+  function addPicker(){
+    if(!picker?.ready)throw Error('กรุณารอข้อมูลสินค้าล่าสุดก่อนเพิ่มลงใบเบิก');
+    const item=picker.item,amount=qty($('dc-picker-qty').value);let index=cart.findIndex(i=>i.id===item.id);
+    if(index>=0){if(cart[index].unit!==item.unit||cart[index].packSize!==item.packSize)throw Error('หน่วยหรือขนาดบรรจุเปลี่ยน กรุณาลบรายการเดิมแล้วเลือกสินค้าใหม่');cart[index].qty=qty(cart[index].qty+amount);}
+    else {index=cart.length;cart.push({...item,qty:amount});}
+    requestId=null;$('dc-search').value='';$('dc-results').classList.add('hidden');closePicker();renderCart();
+    const input=$('dc-cart').querySelector(`[data-dc-quantity="${index}"]`);input?.focus();input?.select();
+  }
   function renderCart(){
     $('dc-editor-title').textContent=editing?'แก้ไข #'+editing.documentNo:'รายการเบิก DC';
     $('dc-editor-owner').textContent=ctx.user.name+' · '+ctx.user.dept;
@@ -44,21 +89,24 @@
   function table(items,details=false,withStock=false){return `<div class="table-scroll"><table><thead><tr><th>รหัส / สินค้า</th><th>บรรจุ</th><th>หน่วย</th><th class="number">รวมเบิก DC</th>${withStock?'<th class="number">คงเหลือในระบบ (ล่าสุด)</th>':''}</tr></thead><tbody>${items.map(i=>`<tr><td><strong>${esc(i.name)}</strong><div class="table-sub">${esc(i.id)}</div>${i.unitWarning?'<p class="dc-unit-warning">รหัสนี้มีหลายหน่วย/ขนาดบรรจุ แยกยอดให้ตรวจสอบ</p>':''}${details?`<details class="dc-sources"><summary>ดูผู้เบิก ${i.sources.length} ใบ</summary><ul>${i.sources.map(s=>`<li>${esc(s.userName)} · ${esc(s.dept)} · #${esc(s.documentNo)} <strong>${num(s.qty)} ${esc(i.unit)}</strong></li>`).join('')}</ul></details>`:''}</td><td>${esc(i.packSize)}</td><td>${esc(i.unit)}</td><td class="number stock-number">${num(i.qty)}</td>${withStock?stockCell(i):''}</tr>`).join('')}</tbody></table></div>`;}
   function renderSummary(){
     $('dc-summary-csv').disabled=!report?.items.length;
-    if(!report){$('dc-summary-content').innerHTML=empty('เลือกสัปดาห์เพื่อดูรายงาน');return;}
+    if(!report){$('dc-summary-content').innerHTML=empty('เลือกช่วงวันที่เพื่อดูรายงาน');return;}
     $('dc-summary-week-label').textContent=range(report.week);$('dc-summary-updated').textContent='ข้อมูล ณ '+report.generatedAt;
     $('dc-summary-overview').innerHTML=[['ใบเบิก',report.orderCount,'ใบ'],['ผู้เบิก',report.userCount,'คน'],['สินค้า',report.productCount,'รหัส']].map(([label,n,unit])=>`<div class="card stat"><div><div class="stat-label">${label}</div><div class="stat-number">${num(n)} <small>${unit}</small></div></div></div>`).join('');
     const q=$('dc-summary-search').value.trim().toLowerCase(),items=report.items.filter(i=>[i.id,i.name].join(' ').toLowerCase().includes(q));
-    $('dc-summary-content').innerHTML=items.length?table(items,true,true):empty(report.items.length?'ไม่พบสินค้าตามคำค้น':'ยังไม่มีรายการเบิก DC ในสัปดาห์นี้');
+    $('dc-summary-content').innerHTML=items.length?table(items,true,true):empty(report.items.length?'ไม่พบสินค้าตามคำค้น':'ยังไม่มีรายการเบิก DC ในช่วงวันที่นี้');
     $('dc-summary-print').disabled=!report.items.length;
   }
   async function loadSummary(){
     if(!warehouse())throw Error('เฉพาะ Admin และ Warehouse ที่ดูสรุปทุกคนได้');
-    const selected=weekOf($('dc-summary-week').value||today());$('dc-summary-week').value=selected.start;
+    clearSummary();const selected=selectedPeriod();
     const context=ctx,request=++summaryRequest;
     report=null;summaryStock=null;$('dc-summary-print').disabled=true;$('dc-summary-csv').disabled=true;$('dc-summary-content').innerHTML=empty('กำลังรวมรายการเบิก DC และอัปเดตคงเหลือ…');$('dc-summary-overview').textContent='';$('dc-summary-updated').textContent='';
-    const [result,inventory]=await Promise.all([context.rpc('getDCWeeklySummary',{token:context.user.token,weekDate:selected.start}),context.rpc('getInventoryData',context.user.token)]);
+    const [result,inventory]=await Promise.all([context.rpc('getDCWeeklySummary',{token:context.user.token,startDate:selected.start,endDate:selected.end}),context.rpc('getInventoryData',context.user.token)]);
     if(ctx!==context||request!==summaryRequest)return null;
-    if(weekOf($('dc-summary-week').value||today()).start!==selected.start||result.week?.start!==selected.start||result.week?.end!==selected.end)throw Error('สัปดาห์เปลี่ยนแล้ว กรุณากดอัปเดตยอดรวมอีกครั้ง');
+    const current=selectedPeriod();
+    if(current.start!==selected.start||current.end!==selected.end)throw Error('ช่วงวันที่เปลี่ยนแล้ว กรุณากดอัปเดตยอดรวมอีกครั้ง');
+    if(result.rangeProtocol!=='dc-date-range-v1'||result.period?.basis!=='documentDate'||result.period.start!==selected.start||result.period.end!==selected.end)throw Error('กรุณาอัปเดต Code.gs และ Deploy เวอร์ชันที่รองรับวันที่เริ่มต้น–สิ้นสุดก่อน');
+    if(result.week?.start!==selected.start||result.week?.end!==selected.end)throw Error('ช่วงวันที่ในรายงานไม่ตรงกับที่เลือก กรุณาอัปเดตอีกครั้ง');
     summaryStock=new Map(inventory.map(item=>[String(item.id),item]));report=result;renderSummary();return result;
   }
   function stockCell(item){
@@ -89,24 +137,30 @@
   }
   async function downloadSummaryCSV(){
     const options=csvOptions(),result=await loadSummary();if(!result)return;
-    if(!result.items.length){ctx.toast('สัปดาห์นี้ยังไม่มีรายการให้ดาวน์โหลด');return;}
+    if(!result.items.length){ctx.toast('ช่วงวันที่นี้ยังไม่มีรายการให้ดาวน์โหลด');return;}
     const blob=new Blob([summaryCSV(result,options)],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),link=document.createElement('a');
     link.href=url;link.download=`DC_${options.branch}_${result.week.start}_${result.week.end}.csv`;
     try{document.body.appendChild(link);link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
     ctx.toast('ดาวน์โหลด CSV '+result.items.length+' รายการแล้ว');
   }
   function print(content){$('print-order').innerHTML=content;document.body.classList.add('printing-order');window.print();}
-  async function printSummary(){if(!await loadSummary())return;if(!report.items.length){ctx.toast('สัปดาห์นี้ยังไม่มีรายการให้พิมพ์');return;}print(`<header class="document-heading"><div><strong>VILLA MARKET</strong><h1>สรุปการเบิก DC ประจำสัปดาห์</h1></div><div><strong>${esc(range(report.week))}</strong><p>ข้อมูล ณ ${esc(report.generatedAt)}</p></div></header><p>รวม ${report.orderCount} ใบเบิก · ${report.userCount} คน · ${report.departmentCount} แผนก · ${report.productCount} รหัสสินค้า</p>${table(report.items,false,true)}<p class="dc-print-note">รวมยอดล่าสุดของใบเบิกที่ไม่ถูกยกเลิกในรอบที่เลือก · แยกสินค้าตามรหัส หน่วย และขนาดบรรจุ<br>คงเหลือเป็นยอดล่าสุดของคลังพัสดุ ไม่ใช่ยอดย้อนหลังของสัปดาห์ที่เลือก และยังไม่หักจำนวนขอเบิก DC<br>รายงานนี้ใช้เตรียมสั่งจาก DC การรับเข้าสต็อกให้บันทึกตามจำนวนที่รับจริง</p><div class="dc-signatures"><span>ผู้จัดทำ ____________________</span><span>ผู้ตรวจสอบ ____________________</span></div>`);}
+  async function printSummary(){if(!await loadSummary())return;if(!report.items.length){ctx.toast('ช่วงวันที่นี้ยังไม่มีรายการให้พิมพ์');return;}print(`<header class="document-heading"><div><strong>VILLA MARKET</strong><h1>สรุปการเบิก DC ตามช่วงวันที่</h1></div><div><strong>${esc(range(report.week))}</strong><p>ข้อมูล ณ ${esc(report.generatedAt)}</p></div></header><p>รวม ${report.orderCount} ใบเบิก · ${report.userCount} คน · ${report.departmentCount} แผนก · ${report.productCount} รหัสสินค้า</p>${table(report.items,false,true)}<p class="dc-print-note">รวมยอดล่าสุดของใบเบิกที่สร้างในช่วงวันที่เลือก (เวลาไทย) และไม่ถูกยกเลิก · แยกสินค้าตามรหัส หน่วย และขนาดบรรจุ<br>คงเหลือเป็นยอดล่าสุดของคลังพัสดุ ไม่ใช่ยอดย้อนหลังของช่วงวันที่ที่เลือก และยังไม่หักจำนวนขอเบิก DC<br>รายงานนี้ใช้เตรียมสั่งจาก DC การรับเข้าสต็อกให้บันทึกตามจำนวนที่รับจริง</p><div class="dc-signatures"><span>ผู้จัดทำ ____________________</span><span>ผู้ตรวจสอบ ____________________</span></div>`);}
   async function printOrder(id){await loadMine();const o=orders.find(o=>o.id===id);if(!o)throw Error('ไม่พบใบเบิก DC');print(`<header class="document-heading"><div><strong>VILLA MARKET</strong><h1>ใบเบิกพัสดุจาก DC</h1></div><div><strong>#${esc(o.documentNo)}</strong><p>${esc(range(o.week))}</p></div></header><p>ผู้เบิก ${esc(o.userName)} · แผนก ${esc(o.dept)}<br>สถานะ ${o.status==='active'?'มีรายการเบิก':'ยกเลิกแล้ว'} · อัปเดต ${esc(o.updatedAt)}</p>${table(o.items)}<div class="dc-signatures"><span>ผู้เบิก ____________________</span><span>ผู้ตรวจสอบ ____________________</span></div>`);}
-  function execute(fn,saving=false){if(ctx)ctx.run(fn,saving);}
-  $('dc-week').addEventListener('change',()=>execute(loadMine));$('dc-summary-week').addEventListener('change',()=>execute(loadSummary));
-  $('dc-search').addEventListener('input',()=>{if(ctx)search();});$('dc-search').addEventListener('keydown',e=>{if(e.key!=='Enter'||!ctx)return;e.preventDefault();execute(()=>{const item=products()[0];if(item)add(item.id);});});
+  function execute(fn,saving=false){if(ctx)ctx.run(fn,saving).finally(pickerButton);}
+  $('dc-week').addEventListener('change',()=>execute(loadMine));
+  ['dc-summary-start','dc-summary-end'].forEach(id=>$(id).addEventListener('change',changePeriod));
+  $('dc-search').addEventListener('input',()=>{if(ctx)search();});$('dc-search').addEventListener('keydown',e=>{if(e.key!=='Enter'||!ctx)return;e.preventDefault();execute(()=>{const item=products()[0];if(item)return chooseProduct(item.id);});});
+  $('dc-picker-qty').addEventListener('input',pickerButton);
+  $('dc-picker-form').addEventListener('submit',e=>{e.preventDefault();execute(addPicker);});
+  $('dc-picker-dialog').addEventListener('cancel',()=>{pickerRequest++;picker=null;});
   $('dc-summary-search').addEventListener('input',renderSummary);
   document.addEventListener('change',e=>{if(!ctx||e.target.dataset.dcQuantity===undefined)return;const item=cart[Number(e.target.dataset.dcQuantity)];if(!item)return;try{item.qty=qty(e.target.value);requestId=null;}catch(error){e.target.value=item.qty;ctx.toast(error.message,true);}});
   document.addEventListener('click',e=>{
     const el=e.target.closest('[data-action],[data-page]');if(!ctx||!el||ctx.busy())return;
     const action=el.dataset.action;if(!action?.startsWith('dc-'))return;
-    if(action==='dc-add')execute(()=>add(el.dataset.id));
+    if(action==='dc-add')execute(()=>chooseProduct(el.dataset.id));
+    if(action==='dc-picker-refresh'&&picker)execute(()=>chooseProduct(picker.id));
+    if(action==='dc-picker-close')closePicker();
     if(action==='dc-remove')execute(()=>{cart.splice(Number(el.dataset.index),1);requestId=null;renderCart();});
     if(action==='dc-discard')execute(resetCart);
     if(action==='dc-submit')execute(save,true);
@@ -121,7 +175,7 @@
     if(action==='dc-print-order')execute(()=>printOrder(el.dataset.id));
   });
   window.VillaDC={
-    async open(page,context){ctx=context;if(page==='dc'){if(!$('dc-week').value)$('dc-week').value=weekOf(today()).start;await loadMine();}else if(page==='dc-summary'){if(!$('dc-csv-branch').value)$('dc-csv-branch').value='1000';if(!$('dc-summary-week').value)$('dc-summary-week').value=weekOf(today()).start;await loadSummary();}},
-    clear(){summaryRequest++;summaryStock=null;ctx=null;cart=[];orders=[];editing=null;requestId=null;cancel=null;report=null;week=null;['dc-cart','dc-history','dc-results','dc-summary-content','dc-summary-overview','dc-summary-updated','dc-week-label','dc-summary-week-label','dc-editor-owner'].forEach(id=>$(id).textContent='');['dc-week','dc-search','dc-summary-week','dc-summary-search'].forEach(id=>$(id).value='');$('dc-week').disabled=false;$('dc-summary-print').disabled=true;$('dc-summary-csv').disabled=true;$('dc-csv-branch').value='1000';$('dc-csv-reference').value='';}
+    async open(page,context){ctx=context;if(page==='dc'){if(!$('dc-week').value)$('dc-week').value=weekOf(today()).start;await loadMine();}else if(page==='dc-summary'){if(!$('dc-csv-branch').value)$('dc-csv-branch').value='1000';const defaults=weekOf(today());if(!$('dc-summary-start').value)$('dc-summary-start').value=defaults.start;if(!$('dc-summary-end').value)$('dc-summary-end').value=defaults.end;$('dc-summary-end').min=$('dc-summary-start').value;$('dc-summary-start').max=$('dc-summary-end').value;await loadSummary();}},
+    clear(){closePicker();summaryRequest++;summaryStock=null;ctx=null;cart=[];orders=[];editing=null;requestId=null;cancel=null;report=null;week=null;['dc-cart','dc-history','dc-results','dc-summary-content','dc-summary-overview','dc-summary-updated','dc-week-label','dc-summary-week-label','dc-editor-owner'].forEach(id=>$(id).textContent='');['dc-week','dc-search','dc-summary-start','dc-summary-end','dc-summary-search'].forEach(id=>$(id).value='');$('dc-week').disabled=false;$('dc-summary-print').disabled=true;$('dc-summary-csv').disabled=true;$('dc-csv-branch').value='1000';$('dc-csv-reference').value='';}
   };
 })();

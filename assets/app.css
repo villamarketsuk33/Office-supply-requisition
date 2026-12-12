@@ -45,3 +45,5 @@
 
 /* Weekly DC export controls */
 .dc-export-options{padding:18px 20px;display:flex;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:20px}.dc-export-options .field{flex:1;min-width:180px}.dc-export-options .small{flex-basis:100%}@media(max-width:700px){.dc-export-options{padding:16px}.dc-export-options .field{flex-basis:100%}}
+
+.dc-picker-stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0 12px}.dc-picker-stats .stat-number{font-size:25px}.dc-picker-stats small{font-size:12px}.dc-picker-stats .stat{padding:16px}@media(max-width:450px){.dc-picker-stats{grid-template-columns:1fr}#dc-picker-dialog .dialog-footer{flex-wrap:wrap}}
